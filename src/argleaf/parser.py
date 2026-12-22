@@ -6,13 +6,21 @@ class OptionError(Exception):
 
 
 class Option:
-    """One option. A flag is on or off; a value option takes one argument."""
+    """A flag is on or off; a value option takes one argument."""
 
-    def __init__(self, name, short=None, value=False, default=None, help=""):
+    def __init__(self, name, short=None, value=False, default=None, help="", choices=None):
         if not name or name.startswith("-") or any(char in name for char in "= \t"):
             raise OptionError("invalid option name: %r" % (name,))
         if short is not None and (len(short) != 1 or short in "-= "):
             raise OptionError("invalid short name: %r" % (short,))
+        if choices is not None:
+            if not value:
+                raise OptionError("option --%s: choices on a flag" % (name,))
+            if len(choices) == 0:
+                raise OptionError("option --%s: empty choices" % (name,))
+            self.choices = tuple(choices)
+        else:
+            self.choices = None
         self.name = name
         self.short = short
         self.value = value
@@ -26,6 +34,8 @@ class Option:
 
     def metavar(self):
         """The placeholder for the value in usage text."""
+        if self.choices is not None:
+            return "{%s}" % ",".join(self.choices)
         return self.name.upper().replace("-", "_")
 
     def spelling(self):
@@ -74,6 +84,11 @@ class Parser:
         return {option.key: option.default for option in self.options}
 
     def store(self, values, option, value):
+        if option.choices is not None and value not in option.choices:
+            raise OptionError(
+                "option --%s: invalid choice %s (choose from %s)"
+                % (option.name, repr(value), ", ".join(option.choices))
+            )
         values[option.key] = value
 
     def parse(self, argv):
