@@ -1,8 +1,53 @@
 """Read command-line options: flags, options that take a value, and the arguments left over."""
 
 
+def closest(name, names):
+    """Return the entry of names with the smallest edit distance to name.
+    
+    Returns None when no entry is close. An entry is close when its distance
+    is at most 2 and also less than the length of name. When several entries
+    share the smallest distance, the one that comes first in names is returned.
+    """
+    if not names:
+        return None
+    
+    def edit_distance(s1, s2):
+        """Compute Levenshtein distance between two strings."""
+        m, n = len(s1), len(s2)
+        dp = [[0] * (n + 1) for _ in range(m + 1)]
+        
+        for i in range(m + 1):
+            dp[i][0] = i
+        for j in range(n + 1):
+            dp[0][j] = j
+        
+        for i in range(1, m + 1):
+            for j in range(1, n + 1):
+                if s1[i - 1] == s2[j - 1]:
+                    dp[i][j] = dp[i - 1][j - 1]
+                else:
+                    dp[i][j] = 1 + min(dp[i - 1][j], dp[i][j - 1], dp[i - 1][j - 1])
+        
+        return dp[m][n]
+    
+    best = None
+    best_dist = float('inf')
+    
+    for candidate in names:
+        dist = edit_distance(name, candidate)
+        if dist <= 2 and dist < len(name) and dist < best_dist:
+            best = candidate
+            best_dist = dist
+    
+    return best
+
+
 class OptionError(Exception):
     """An option that cannot be defined, or a command line that cannot be read."""
+    
+    def __init__(self, message, suggestion=None):
+        super().__init__(message)
+        self.suggestion = suggestion
 
 
 class Option:
@@ -61,7 +106,18 @@ class Parser:
         for option in self.options:
             if option.name == name:
                 return option
-        raise OptionError("unknown option: --%s" % name)
+        
+        # Try to find a close match
+        option_names = [opt.name for opt in self.options]
+        suggestion = closest(name, option_names)
+        
+        if suggestion:
+            raise OptionError(
+                "unknown option: --%s (did you mean --%s?)" % (name, suggestion),
+                suggestion="--" + suggestion
+            )
+        else:
+            raise OptionError("unknown option: --%s" % name)
 
     def find_short(self, letter):
         for option in self.options:
