@@ -1,6 +1,9 @@
 """Read command-line options: flags, options that take a value, and the arguments left over."""
 
 
+import os
+
+
 class OptionError(Exception):
     """An option that cannot be defined, or a command line that cannot be read."""
 
@@ -8,7 +11,7 @@ class OptionError(Exception):
 class Option:
     """One option. A flag is on or off; a value option takes one argument."""
 
-    def __init__(self, name, short=None, value=False, default=None, help=""):
+    def __init__(self, name, short=None, value=False, default=None, help="", env=None):
         if not name or name.startswith("-") or any(char in name for char in "= \t"):
             raise OptionError("invalid option name: %r" % (name,))
         if short is not None and (len(short) != 1 or short in "-= "):
@@ -18,6 +21,20 @@ class Option:
         self.value = value
         self.default = default if value else bool(default)
         self.help = help
+        self.env = env
+
+    def _fallback(self, environ):
+        text = environ.get(self.env) if self.env is not None else None
+        if text is None or text == "":
+            return self.default
+        if self.value:
+            return text
+        word = text.strip().lower()
+        if word in ("1", "true", "yes", "on"):
+            return True
+        if word in ("0", "false", "no", "off"):
+            return False
+        raise OptionError("environment variable %s: invalid value %r" % (self.env, text))
 
     @property
     def key(self):
@@ -41,9 +58,10 @@ class Option:
 class Parser:
     """A set of options, and the code that reads a command line against them."""
 
-    def __init__(self, prog, description=""):
+    def __init__(self, prog, description="", environ=None):
         self.prog = prog
         self.description = description
+        self.environ = environ
         self.options = []
 
     def add_option(self, name, short=None, **settings):
@@ -83,7 +101,7 @@ class Parser:
         of arguments that are not options. Raises OptionError for a command
         line that cannot be read.
         """
-        values = self.defaults()
+        values = {}
         rest = []
         args = list(argv)
         while args:
@@ -116,6 +134,10 @@ class Parser:
                 self.store(values, option, args.pop(0))
             else:
                 rest.append(arg)
+        environ = os.environ if self.environ is None else self.environ
+        for option in self.options:
+            if option.key not in values:
+                values[option.key] = option._fallback(environ)
         return values, rest
 
     def usage(self):
@@ -127,5 +149,8 @@ class Parser:
             width = max(len(option.spelling()) for option in self.options)
             lines += ["", "options:"]
             for option in self.options:
-                lines.append(("  %-*s  %s" % (width, option.spelling(), option.help)).rstrip())
+                help_text = option.help.rstrip()
+                if option.env is not None:
+                    help_text = (help_text + " " if help_text else "") + "[env: %s]" % option.env
+                lines.append(("  %-*s  %s" % (width, option.spelling(), help_text)).rstrip())
         return "\n".join(lines) + "\n"
